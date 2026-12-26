@@ -252,14 +252,16 @@ async function api(path, options = {}) {
 }
 async function ledger() {
   const submitted = savedJobs();
-  const submittedIds = new Set(submitted.map(job => job.id));
+  const submittedTokens = new Map(submitted.map(job => [job.id, job.jobToken]));
   const tokens = submitted.map(job => job.jobToken);
   if (!tokens.length) return { orders: [] };
   const result = await api("/api/ledger", { method: "POST", body: JSON.stringify({ tokens }) });
-  // A quote created while this request was pending was never submitted. Preserve
-  // it, while letting the server remove invalid receipts from the submitted set.
-  const added = savedJobs().filter(job => !submittedIds.has(job.id));
-  const orders = [...(result.orders || []), ...added]
+  // Only replace the exact receipts submitted. Another tab may have added
+  // a quote or saved a newer delivery while the request was pending.
+  const refreshed = new Map(result.orders.map(job => [job.id, job]));
+  const orders = savedJobs()
+    .map(job => submittedTokens.get(job.id) === job.jobToken ? refreshed.get(job.id) : job)
+    .filter(Boolean)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 20);
   localStorage.setItem(RECEIPTS, JSON.stringify(orders));
   return { ...result, orders };
